@@ -34,7 +34,11 @@ extern "C" __global__ __aicore__ void cid_batched_linear_assignment_kernel(
   for (std::int64_t row = 0; row < rows; ++row) {
     output.SetValue(output_offset + row, -1);
   }
-  if (active_rows <= 0 || active_rows > rows) {
+  if (active_rows < 0 || active_rows > rows) {
+    output.SetValue(output_offset, -2);
+    return;
+  }
+  if (active_rows == 0) {
     return;
   }
 
@@ -43,6 +47,13 @@ extern "C" __global__ __aicore__ void cid_batched_linear_assignment_kernel(
   std::int64_t p[kMaxColumns + 1] = {};
   std::int64_t way[kMaxColumns + 1] = {};
   const std::int64_t cost_offset = batch_index * rows * columns;
+  for (std::int64_t i = 0; i < active_rows * columns; ++i) {
+    const float cost = costs.GetValue(cost_offset + i);
+    if (!(cost >= -kInfinity && cost <= kInfinity)) {
+      output.SetValue(output_offset, -2);
+      return;
+    }
+  }
 
   for (std::int64_t row = 1; row <= active_rows; ++row) {
     p[0] = row;
@@ -53,7 +64,12 @@ extern "C" __global__ __aicore__ void cid_batched_linear_assignment_kernel(
       minimum[column] = kInfinity;
     }
 
+    std::int64_t search_steps = 0;
     do {
+      if (++search_steps > columns) {
+        output.SetValue(output_offset, -2);
+        return;
+      }
       used[column0] = true;
       const std::int64_t row0 = p[column0];
       float delta = kInfinity;
@@ -76,6 +92,10 @@ extern "C" __global__ __aicore__ void cid_batched_linear_assignment_kernel(
         }
       }
 
+      if (column1 == 0 || !(delta >= -kInfinity && delta <= kInfinity)) {
+        output.SetValue(output_offset, -2);
+        return;
+      }
       for (std::int64_t column = 0; column <= columns; ++column) {
         if (used[column]) {
           u[p[column]] += delta;
@@ -87,7 +107,12 @@ extern "C" __global__ __aicore__ void cid_batched_linear_assignment_kernel(
       column0 = column1;
     } while (p[column0] != 0);
 
+    std::int64_t path_steps = 0;
     do {
+      if (++path_steps > columns) {
+        output.SetValue(output_offset, -2);
+        return;
+      }
       const std::int64_t column1 = way[column0];
       p[column0] = p[column1];
       column0 = column1;

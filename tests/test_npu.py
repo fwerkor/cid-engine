@@ -454,3 +454,29 @@ def test_npu_pinned_gradient_accumulator_restores_sum() -> None:
         torch.testing.assert_close(parameter.grad.cpu(), torch.full((128,), 5.0))
     finally:
         accumulator.close()
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf")])
+def test_assignment_rejects_nonfinite_active_costs(bad: float) -> None:
+    device = torch.device("npu:0")
+    costs = torch.tensor([[[0.0, 1.0], [bad, bad]], [[bad, bad], [bad, bad]]], device=device)
+    counts = torch.tensor([1, 0], dtype=torch.long, device=device)
+    expected = torch.tensor([[0, -1], [-1, -1]], dtype=torch.long, device=device)
+    torch.testing.assert_close(cid_engine.batched_linear_assignment(costs, counts), expected)
+    for invalid_row in ([bad, 1.0], [bad, bad]):
+        costs[0, 0] = torch.tensor(invalid_row, device=device)
+        with pytest.raises(RuntimeError, match="non-finite active assignment cost"):
+            torch.ops.cid_engine.batched_linear_assignment(costs, counts)
+        with pytest.raises(ValueError, match="non-finite active assignment cost"):
+            reference.batched_linear_assignment(costs, counts)
+    costs[0, 0] = torch.tensor([0.0, 1.0], device=device)
+    torch.testing.assert_close(cid_engine.batched_linear_assignment(costs, counts), expected)
+
+
+@pytest.mark.parametrize("rows", [0, 2])
+@pytest.mark.parametrize("bad_count", [-1, 3])
+def test_assignment_rejects_invalid_row_count(rows: int, bad_count: int) -> None:
+    device = torch.device("npu:0")
+    costs = torch.zeros((1, rows, 2), device=device)
+    counts = torch.tensor([bad_count], dtype=torch.long, device=device)
+    with pytest.raises(RuntimeError, match="row_counts|row count"):
+        torch.ops.cid_engine.batched_linear_assignment(costs, counts)

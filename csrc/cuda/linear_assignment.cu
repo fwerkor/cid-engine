@@ -29,7 +29,11 @@ __global__ void batched_linear_assignment_kernel(
   for (std::int64_t row = 0; row < rows; ++row) {
     output[output_offset + row] = -1;
   }
-  if (active_rows <= 0 || active_rows > rows) {
+  if (active_rows < 0 || active_rows > rows) {
+    output[output_offset] = -2;
+    return;
+  }
+  if (active_rows == 0) {
     return;
   }
 
@@ -38,6 +42,13 @@ __global__ void batched_linear_assignment_kernel(
   std::int64_t p[kMaxColumns + 1] = {};
   std::int64_t way[kMaxColumns + 1] = {};
   const std::int64_t cost_offset = batch_index * rows * columns;
+  for (std::int64_t i = 0; i < active_rows * columns; ++i) {
+    const float cost = costs[cost_offset + i];
+    if (!isfinite(cost)) {
+      output[output_offset] = -2;
+      return;
+    }
+  }
 
   for (std::int64_t row = 1; row <= active_rows; ++row) {
     p[0] = row;
@@ -48,7 +59,12 @@ __global__ void batched_linear_assignment_kernel(
       minimum[column] = INFINITY;
     }
 
+    std::int64_t search_steps = 0;
     do {
+      if (++search_steps > columns) {
+        output[output_offset] = -2;
+        return;
+      }
       used[column0] = true;
       const std::int64_t row0 = p[column0];
       double delta = INFINITY;
@@ -71,6 +87,10 @@ __global__ void batched_linear_assignment_kernel(
         }
       }
 
+      if (column1 == 0 || !isfinite(delta)) {
+        output[output_offset] = -2;
+        return;
+      }
       for (std::int64_t column = 0; column <= columns; ++column) {
         if (used[column]) {
           u[p[column]] += delta;
@@ -82,7 +102,12 @@ __global__ void batched_linear_assignment_kernel(
       column0 = column1;
     } while (p[column0] != 0);
 
+    std::int64_t path_steps = 0;
     do {
+      if (++path_steps > columns) {
+        output[output_offset] = -2;
+        return;
+      }
       const std::int64_t column1 = way[column0];
       p[column0] = p[column1];
       column0 = column1;
@@ -135,6 +160,8 @@ at::Tensor batched_linear_assignment_cuda(
       costs.options().dtype(at::kLong));
 
   if (batch == 0 || rows == 0) {
+    TORCH_CHECK(batch == 0 || row_counts.eq(0).all().item<bool>(),
+                "row_counts values must be in [0, rows]");
     return output;
   }
 
@@ -146,6 +173,8 @@ at::Tensor batched_linear_assignment_cuda(
       rows,
       columns);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
+  TORCH_CHECK(output.ge(-1).all().item<bool>(),
+              "invalid row count, non-finite active assignment cost, or no finite augmenting path");
   return output;
 }
 

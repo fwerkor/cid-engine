@@ -154,6 +154,12 @@ def batched_linear_assignment(
     costs: Tensor,
     row_counts: Tensor,
 ) -> Tensor:
+    """Match each active target row to a distinct prediction column.
+
+    Inactive padded rows return -1 and their costs are ignored. Invalid active
+    costs (NaN/Inf), out-of-range row counts, or a failed augmenting path raise
+    an error instead of leaving a device kernel running indefinitely.
+    """
     return torch.ops.cid_engine.batched_linear_assignment(costs, row_counts)
 
 

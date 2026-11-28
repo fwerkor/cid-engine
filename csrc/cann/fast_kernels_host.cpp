@@ -124,6 +124,8 @@ at::Tensor batched_linear_assignment_cann(
       {batch, rows},
       costs.options().dtype(at::kLong));
   if (batch == 0 || rows == 0) {
+    TORCH_CHECK(batch == 0 || row_counts.eq(0).all().item<bool>(),
+                "row_counts values must be in [0, rows]");
     return output;
   }
 
@@ -150,6 +152,8 @@ at::Tensor batched_linear_assignment_cann(
   at_npu::native::OpCommand::RunOpApi(
       "CidBatchedLinearAssignment",
       launch);
+  TORCH_CHECK(output.ge(-1).all().item<bool>(),
+              "invalid row count, non-finite active assignment cost, or no finite augmenting path");
   return output;
 }
 

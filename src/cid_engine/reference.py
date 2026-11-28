@@ -61,6 +61,8 @@ def batched_linear_assignment(costs: Tensor, row_counts: Tensor) -> Tensor:
     for matrix, active_rows in zip(matrices, counts, strict=True):
         if not 0 <= active_rows <= rows:
             raise ValueError("row_counts values must be in [0, rows]")
+        if any(not math.isfinite(value) for row in matrix[:active_rows] for value in row):
+            raise ValueError("non-finite active assignment cost")
         u = [0.0] * (active_rows + 1)
         v = [0.0] * (columns + 1)
         p = [0] * (columns + 1)
@@ -85,6 +87,8 @@ def batched_linear_assignment(costs: Tensor, row_counts: Tensor) -> Tensor:
                     if minimum[column] < delta:
                         delta = minimum[column]
                         column1 = column
+                if column1 == 0 or not math.isfinite(delta):
+                    raise ValueError("no finite augmenting path in assignment")
                 for column in range(columns + 1):
                     if used[column]:
                         u[p[column]] += delta

@@ -113,6 +113,10 @@ at::Tensor batched_linear_assignment(
     std::int64_t p[17] = {};
     std::int64_t way[17] = {};
     const auto batch_offset = batch_index * rows * columns;
+    for (std::int64_t i = 0; i < active_rows * columns; ++i) {
+      TORCH_CHECK(std::isfinite(cost_ptr[batch_offset + i]),
+                  "non-finite active assignment cost");
+    }
 
     for (std::int64_t row = 1; row <= active_rows; ++row) {
       p[0] = row;
@@ -146,6 +150,8 @@ at::Tensor batched_linear_assignment(
           }
         }
 
+        TORCH_CHECK(column1 != 0 && std::isfinite(delta),
+                    "no finite augmenting path in assignment");
         for (std::int64_t column = 0; column <= columns; ++column) {
           if (used[column]) {
             u[p[column]] += delta;
